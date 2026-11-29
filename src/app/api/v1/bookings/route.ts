@@ -89,15 +89,35 @@ export async function POST(request: Request) {
       )
     }
 
+    let finalTotalAmount = quote.totalAmount
+    let finalDepositAmount = quote.deposit50Amount
+    let couponDiscountAmount = 0
+    let appliedCouponCode: string | undefined = undefined
+
+    if (body.couponCode && String(body.couponCode).trim()) {
+      const couponRes = db.validateCoupon({
+        code: String(body.couponCode),
+        nightsCount: quote.nightsCount,
+        subtotalAmount: quote.totalAmount,
+      })
+      if (couponRes.valid && couponRes.coupon) {
+        appliedCouponCode = couponRes.coupon.code
+        couponDiscountAmount = couponRes.discountAmount
+        finalTotalAmount = couponRes.finalTotal
+        finalDepositAmount = Math.round(couponRes.finalTotal * 0.5)
+        db.incrementCouponUsage(couponRes.coupon.code)
+      }
+    }
+
     const effectiveMode =
       initialPaymentMode ||
       (markAsPaidFull || source === 'recepcion_directa' ? 'full_100' : 'unpaid_0')
 
     const initialAmountPaid =
       effectiveMode === 'full_100'
-        ? quote.totalAmount
+        ? finalTotalAmount
         : effectiveMode === 'deposit_50'
-        ? quote.deposit50Amount
+        ? finalDepositAmount
         : 0
 
     const initialPaymentStatus =
@@ -122,8 +142,11 @@ export async function POST(request: Request) {
       nightsCount: quote.nightsCount,
       guestsCount: Math.min(quote.roomCategory.maxGuests, Math.max(1, Number(guestsCount))),
       ratePerNight: quote.ratePerNight,
-      totalAmount: quote.totalAmount,
-      depositRequired: quote.deposit50Amount,
+      totalAmount: finalTotalAmount,
+      originalTotalAmount: couponDiscountAmount > 0 ? quote.totalAmount : undefined,
+      couponCode: appliedCouponCode,
+      couponDiscountAmount: couponDiscountAmount > 0 ? couponDiscountAmount : undefined,
+      depositRequired: finalDepositAmount,
       amountPaid: initialAmountPaid,
       paymentStatus: initialPaymentStatus,
       paymentMethod: initialAmountPaid > 0 ? paymentMethod : undefined,

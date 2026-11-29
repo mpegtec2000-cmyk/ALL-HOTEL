@@ -23,6 +23,8 @@ import {
   RoomCategorySlug,
   RoomCostCenterSummary,
   RoomUnit,
+  DiscountCoupon,
+  CouponDiscountType,
 } from '@/types/saas'
 import {
   calculateNights,
@@ -55,6 +57,7 @@ interface HotelDatabaseSchema {
   clients: Client[]
   parkingRecords: ParkingRecord[]
   solicitudes: import('@/types/saas').SolicitudFormulario[]
+  coupons: DiscountCoupon[]
 }
 
 const DATA_DIR = path.join(process.cwd(), 'data')
@@ -698,6 +701,47 @@ const INITIAL_SEED: HotelDatabaseSchema = {
       presupuestoEstimado: 198000,
     },
   ],
+  coupons: [
+    {
+      id: 'CPN-VERANO-10',
+      code: 'VERANO2026',
+      description: 'Promoción Verano Quintero: 10% de descuento en estadías desde 2 noches',
+      discountType: 'percentage',
+      discountValue: 10,
+      minNights: 2,
+      maxUses: 100,
+      usedCount: 3,
+      isActive: true,
+      validUntil: '2026-03-31',
+      createdAt: '2026-11-20T10:00:00Z',
+    },
+    {
+      id: 'CPN-CLIENTE-15',
+      code: 'ALLRENT15',
+      description: 'Beneficio Exclusivo Clientes Frecuentes: 15% de descuento',
+      discountType: 'percentage',
+      discountValue: 15,
+      minNights: 1,
+      maxUses: 50,
+      usedCount: 1,
+      isActive: true,
+      validUntil: '2026-12-31',
+      createdAt: '2026-11-22T14:30:00Z',
+    },
+    {
+      id: 'CPN-PLAYA-5K',
+      code: 'PLAYA5K',
+      description: 'Bono de Bienvenida Frente a la Playa: $5.000 CLP de descuento directo',
+      discountType: 'fixed_amount',
+      discountValue: 5000,
+      minNights: 1,
+      maxUses: 200,
+      usedCount: 5,
+      isActive: true,
+      validUntil: '2026-12-31',
+      createdAt: '2026-11-25T09:00:00Z',
+    },
+  ],
 }
 
 const LEGACY_ROOM_MAP: Record<string, string> = {
@@ -812,6 +856,12 @@ function normalizeDatabase(parsed: HotelDatabaseSchema): {
     return tx
   })
 
+  let coupons = parsed.coupons
+  if (!Array.isArray(coupons) || coupons.length === 0) {
+    coupons = structuredClone(INITIAL_SEED.coupons)
+    mutated = true
+  }
+
   const data: HotelDatabaseSchema = {
     ...INITIAL_SEED,
     ...parsed,
@@ -825,6 +875,7 @@ function normalizeDatabase(parsed: HotelDatabaseSchema): {
     airbnbConfig,
     emailOutbox,
     cashTransactions,
+    coupons,
   }
 
   return { data, mutated }
@@ -2895,6 +2946,207 @@ export const db = {
       qrStats,
       bySource,
       cash: this.getCashSummary(),
+    }
+  },
+
+  // DISCOUNT COUPONS MODULE
+  getCoupons(): DiscountCoupon[] {
+    const data = readDb()
+    return data.coupons || []
+  },
+
+  getCouponByCode(code: string): DiscountCoupon | null {
+    if (!code) return null
+    const cleanCode = code.trim().toUpperCase()
+    const data = readDb()
+    return (data.coupons || []).find((c) => c.code.toUpperCase() === cleanCode) || null
+  },
+
+  validateCoupon(params: {
+    code: string
+    nightsCount: number
+    subtotalAmount: number
+  }): {
+    valid: boolean
+    coupon?: DiscountCoupon
+    discountAmount: number
+    finalTotal: number
+    error?: string
+  } {
+    const cleanCode = (params.code || '').trim().toUpperCase()
+    if (!cleanCode) {
+      return {
+        valid: false,
+        discountAmount: 0,
+        finalTotal: params.subtotalAmount,
+        error: 'Ingresa un código de descuento.',
+      }
+    }
+
+    const data = readDb()
+    const coupon = (data.coupons || []).find((c) => c.code.toUpperCase() === cleanCode)
+
+    if (!coupon) {
+      return {
+        valid: false,
+        discountAmount: 0,
+        finalTotal: params.subtotalAmount,
+        error: `El código "${cleanCode}" no es válido o no existe.`,
+      }
+    }
+
+    if (!coupon.isActive) {
+      return {
+        valid: false,
+        discountAmount: 0,
+        finalTotal: params.subtotalAmount,
+        error: `El código "${coupon.code}" está temporalmente inactivo.`,
+      }
+    }
+
+    const todayStr = new Date().toISOString().split('T')[0]
+    if (coupon.validFrom && coupon.validFrom > todayStr) {
+      return {
+        valid: false,
+        discountAmount: 0,
+        finalTotal: params.subtotalAmount,
+        error: `El código "${coupon.code}" es válido a partir del ${coupon.validFrom}.`,
+      }
+    }
+
+    if (coupon.validUntil && coupon.validUntil < todayStr) {
+      return {
+        valid: false,
+        discountAmount: 0,
+        finalTotal: params.subtotalAmount,
+        error: `El código "${coupon.code}" expiró el ${coupon.validUntil}.`,
+      }
+    }
+
+    if (coupon.maxUses && coupon.usedCount >= coupon.maxUses) {
+      return {
+        valid: false,
+        discountAmount: 0,
+        finalTotal: params.subtotalAmount,
+        error: `El código "${coupon.code}" ha agotado su cupo máximo de usos.`,
+      }
+    }
+
+    if (coupon.minNights && params.nightsCount < coupon.minNights) {
+      return {
+        valid: false,
+        discountAmount: 0,
+        finalTotal: params.subtotalAmount,
+        error: `El código "${coupon.code}" requiere un mínimo de ${coupon.minNights} noches.`,
+      }
+    }
+
+    if (coupon.minAmount && params.subtotalAmount < coupon.minAmount) {
+      return {
+        valid: false,
+        discountAmount: 0,
+        finalTotal: params.subtotalAmount,
+        error: `El código "${coupon.code}" requiere una estadía mínima de $${coupon.minAmount.toLocaleString('es-CL')} CLP.`,
+      }
+    }
+
+    let discountAmount = 0
+    if (coupon.discountType === 'percentage') {
+      discountAmount = Math.round((params.subtotalAmount * coupon.discountValue) / 100)
+    } else {
+      discountAmount = Math.min(params.subtotalAmount, coupon.discountValue)
+    }
+
+    const finalTotal = Math.max(0, params.subtotalAmount - discountAmount)
+
+    return {
+      valid: true,
+      coupon,
+      discountAmount,
+      finalTotal,
+    }
+  },
+
+  createCoupon(params: {
+    code: string
+    description: string
+    discountType: CouponDiscountType
+    discountValue: number
+    minNights?: number
+    minAmount?: number
+    validFrom?: string
+    validUntil?: string
+    maxUses?: number
+    isActive?: boolean
+  }): DiscountCoupon {
+    const data = readDb()
+    if (!data.coupons) data.coupons = []
+
+    const cleanCode = params.code.trim().toUpperCase()
+    const existingIdx = data.coupons.findIndex((c) => c.code.toUpperCase() === cleanCode)
+    if (existingIdx >= 0) {
+      throw new Error(`El código "${cleanCode}" ya existe. Elige otro código.`)
+    }
+
+    const newCoupon: DiscountCoupon = {
+      id: `CPN-${Date.now().toString().slice(-6)}`,
+      code: cleanCode,
+      description: params.description.trim(),
+      discountType: params.discountType,
+      discountValue: Number(params.discountValue) || 0,
+      minNights: params.minNights ? Number(params.minNights) : undefined,
+      minAmount: params.minAmount ? Number(params.minAmount) : undefined,
+      validFrom: params.validFrom || undefined,
+      validUntil: params.validUntil || undefined,
+      maxUses: params.maxUses ? Number(params.maxUses) : undefined,
+      usedCount: 0,
+      isActive: params.isActive !== false,
+      createdAt: new Date().toISOString(),
+    }
+
+    data.coupons.unshift(newCoupon)
+    writeDb(data)
+    return newCoupon
+  },
+
+  updateCoupon(id: string, updates: Partial<DiscountCoupon>): DiscountCoupon | null {
+    const data = readDb()
+    if (!data.coupons) data.coupons = []
+    const idx = data.coupons.findIndex((c) => c.id === id || c.code.toUpperCase() === id.toUpperCase())
+    if (idx === -1) return null
+
+    if (updates.code) {
+      updates.code = updates.code.trim().toUpperCase()
+    }
+    data.coupons[idx] = {
+      ...data.coupons[idx],
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    }
+    writeDb(data)
+    return data.coupons[idx]
+  },
+
+  deleteCoupon(id: string): boolean {
+    const data = readDb()
+    if (!data.coupons) return false
+    const initLen = data.coupons.length
+    data.coupons = data.coupons.filter((c) => c.id !== id && c.code.toUpperCase() !== id.toUpperCase())
+    if (data.coupons.length < initLen) {
+      writeDb(data)
+      return true
+    }
+    return false
+  },
+
+  incrementCouponUsage(code: string): void {
+    const data = readDb()
+    if (!data.coupons) return
+    const cleanCode = code.trim().toUpperCase()
+    const c = data.coupons.find((x) => x.code.toUpperCase() === cleanCode)
+    if (c) {
+      c.usedCount = (c.usedCount || 0) + 1
+      writeDb(data)
     }
   },
 }

@@ -65,13 +65,13 @@ export default function Navbar() {
   return (
     <header
       className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 bg-[#000000] border-b border-white/15 shadow-[inset_0_-1px_0_0_rgba(176,228,84,0.22),0_14px_40px_rgba(0,0,0,0.92)] ${
-        scrolled ? 'py-2.5' : 'py-3.5'
+        scrolled ? 'py-2' : 'py-3'
       }`}
     >
-      <div className="w-full max-w-[1600px] 2xl:max-w-[1720px] mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 xl:gap-4">
+      <div className="w-full max-w-[1600px] 2xl:max-w-[1780px] mx-auto px-3 sm:px-5 lg:px-6 2xl:px-8 flex items-center justify-between gap-2 lg:gap-3 xl:gap-4">
         {/* Official Brand Logo (Preserved & Highlighted) */}
         <Link href="/" className="flex items-center gap-2 group shrink-0">
-          <div className="relative h-10 w-32 sm:h-12 sm:w-38 2xl:h-13 2xl:w-44 transition-transform duration-300 group-hover:scale-[1.03]">
+          <div className="relative h-9 w-28 sm:h-10 sm:w-34 xl:h-11 xl:w-36 2xl:h-13 2xl:w-44 transition-transform duration-300 group-hover:scale-[1.03]">
             <Image
               src="/brand/logo-neon.png"
               alt="All Rent Hoteles Quintero"
@@ -86,7 +86,7 @@ export default function Navbar() {
         {/* Desktop Single-Line Navigation Pill */}
         <nav
           aria-label="Navegación principal"
-          className="hidden xl:flex items-center gap-0.5 2xl:gap-1 px-2 py-1 2xl:px-2.5 2xl:py-1.5 rounded-full lux-subcard shrink-0"
+          className="hidden xl:flex items-center gap-0.5 2xl:gap-1 px-1.5 py-1 2xl:px-2.5 2xl:py-1.5 rounded-full lux-subcard shrink-0"
         >
           {NAV_LINKS.map((link) => {
             const isActive = activeHash === link.href
@@ -95,7 +95,7 @@ export default function Navbar() {
                 key={link.href}
                 href={link.href}
                 onClick={() => setActiveHash(link.href)}
-                className={`whitespace-nowrap px-2.5 2xl:px-3.5 py-1.5 rounded-full text-[11px] 2xl:text-xs font-bold tracking-wide transition-all ${
+                className={`whitespace-nowrap px-2 xl:px-2.5 2xl:px-3.5 py-1.5 rounded-full text-[11px] 2xl:text-xs font-bold tracking-wide transition-all ${
                   isActive
                     ? 'bg-white/10 text-[#B0E454] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]'
                     : 'text-white/80 hover:text-[#B0E454] hover:bg-white/[0.04]'
@@ -110,7 +110,7 @@ export default function Navbar() {
         {/* Compact Desktop Links for lg breakpoint (1024px-1279px) */}
         <nav
           aria-label="Navegación compacta"
-          className="hidden lg:flex xl:hidden items-center gap-3.5 text-[11px] font-bold shrink-0"
+          className="hidden lg:flex xl:hidden items-center gap-3 text-[11px] font-bold shrink-0"
         >
           {NAV_LINKS.slice(0, 4).map((link) => (
             <a
@@ -124,10 +124,10 @@ export default function Navbar() {
         </nav>
 
         {/* Right Actions — Guaranteed Single-Line No-Wrap */}
-        <div className="hidden md:flex items-center gap-1.5 2xl:gap-2.5 shrink-0">
+        <div className="hidden md:flex items-center gap-1.5 xl:gap-2 2xl:gap-2.5 shrink-0">
           {weatherTemp !== null && (
             <div
-              className="hidden 2xl:inline-flex items-center gap-1.5 whitespace-nowrap text-[11px] 2xl:text-xs font-semibold lux-subcard rounded-full px-3 py-1.5 2xl:px-3.5 2xl:py-2 text-white/85"
+              className="hidden min-[1520px]:inline-flex items-center gap-1.5 whitespace-nowrap text-[11px] 2xl:text-xs font-semibold lux-subcard rounded-full px-2.5 py-1.5 2xl:px-3.5 2xl:py-2 text-white/85"
               title="Clima actual en Playa Principal de Quintero"
             >
               <Sun className="w-3.5 h-3.5 text-[#B0E454] shrink-0" />
@@ -137,7 +137,7 @@ export default function Navbar() {
 
           <Link
             href="/registro"
-            className="whitespace-nowrap inline-flex items-center gap-1.5 text-[11px] 2xl:text-xs font-bold uppercase tracking-wider px-2.5 2xl:px-3.5 py-1.5 2xl:py-2 rounded-full lux-subcard text-white hover:text-[#B0E454] transition-all"
+            className="whitespace-nowrap inline-flex items-center gap-1.5 text-[11px] 2xl:text-xs font-bold uppercase tracking-wider px-2 xl:px-2.5 2xl:px-3.5 py-1.5 2xl:py-2 rounded-full lux-subcard text-white hover:text-[#B0E454] transition-all"
           >
             <UserCheck className="w-3.5 h-3.5 text-[#B0E454] shrink-0" />
             <span>{clientName ? `Cuenta (${clientName})` : 'Registro'}</span>
@@ -145,7 +145,7 @@ export default function Navbar() {
 
           <Link
             href="/mi-reserva"
-            className="whitespace-nowrap inline-flex items-center gap-1.5 text-[11px] 2xl:text-xs font-bold uppercase tracking-wider px-2.5 2xl:px-3.5 py-1.5 2xl:py-2 rounded-full lux-subcard text-white hover:text-[#B0E454] transition-all"
+            className="whitespace-nowrap inline-flex items-center gap-1.5 text-[11px] 2xl:text-xs font-bold uppercase tracking-wider px-2 xl:px-2.5 2xl:px-3.5 py-1.5 2xl:py-2 rounded-full lux-subcard text-white hover:text-[#B0E454] transition-all"
           >
             <QrCode className="w-3.5 h-3.5 text-[#B0E454] shrink-0" />
             <span>Mi Reserva</span>
@@ -153,12 +153,12 @@ export default function Navbar() {
 
           <Link
             href="/reservar"
-            className="whitespace-nowrap inline-flex items-center gap-1.5 2xl:gap-2 text-[11px] 2xl:text-xs font-black uppercase tracking-wider px-3.5 2xl:px-4.5 py-1.5 2xl:py-2 rounded-full lux-btn shadow-[0_0_18px_rgba(176,228,84,0.32)]"
+            className="whitespace-nowrap inline-flex items-center gap-1.5 2xl:gap-2 text-[11px] 2xl:text-xs font-black uppercase tracking-wider px-3 xl:px-3.5 2xl:px-4.5 py-1.5 2xl:py-2 rounded-full lux-btn shadow-[0_0_18px_rgba(176,228,84,0.32)]"
           >
             <CalendarCheck className="w-3.5 h-3.5 2xl:w-4 2xl:h-4 stroke-[2.5] shrink-0" />
             <span>
-              <span className="hidden xl:inline">Reservar Online</span>
-              <span className="xl:hidden">Reservar</span>
+              <span className="hidden min-[1380px]:inline">Reservar Online</span>
+              <span className="min-[1380px]:hidden">Reservar</span>
             </span>
           </Link>
 

@@ -43,6 +43,8 @@ import {
   CalendarPlus,
   KeyRound,
   Mail,
+  Tag,
+  Percent,
 } from 'lucide-react'
 import {
   AirbnbEmailAccountConfig,
@@ -52,6 +54,7 @@ import {
   Booking,
   CashTransaction,
   Client,
+  DiscountCoupon,
   EmailOutboxLog,
   HotelSettings,
   InspectionItem,
@@ -80,6 +83,7 @@ type AdminTab =
   | 'clientes'
   | 'parking'
   | 'bloqueos'
+  | 'cupones'
   | 'copiloto'
 
 const DEFAULT_HOTEL_CHECKLIST: InspectionItem[] = [
@@ -118,6 +122,22 @@ export default function AdminSaaSPage() {
   const [clients, setClients] = useState<Client[]>([])
   const [parkingList, setParkingList] = useState<ParkingRecord[]>([])
   const [blocks, setBlocks] = useState<BlockedRoomDate[]>([])
+
+  // Coupons & Discounts State
+  const [coupons, setCoupons] = useState<DiscountCoupon[]>([])
+  const [couponLoading, setCouponLoading] = useState(false)
+  const [newCouponModalOpen, setNewCouponModalOpen] = useState(false)
+  const [couponFormError, setCouponFormError] = useState<string | null>(null)
+  const [couponSuccessMsg, setCouponSuccessMsg] = useState<string | null>(null)
+  const [newCouponCode, setNewCouponCode] = useState('')
+  const [newCouponDesc, setNewCouponDesc] = useState('')
+  const [newCouponType, setNewCouponType] = useState<'percentage' | 'fixed_amount'>('percentage')
+  const [newCouponValue, setNewCouponValue] = useState<number>(10)
+  const [newCouponMinNights, setNewCouponMinNights] = useState<number>(1)
+  const [newCouponMinAmount, setNewCouponMinAmount] = useState<number>(0)
+  const [newCouponValidUntil, setNewCouponValidUntil] = useState<string>('')
+  const [newCouponMaxUses, setNewCouponMaxUses] = useState<number>(50)
+  const [copiedCouponCode, setCopiedCouponCode] = useState<string | null>(null)
 
   // Compact 14-Day PMS Matrix Calendar Start Date
   const [calendarStartStr, setCalendarStartStr] = useState(() => {
@@ -331,6 +351,7 @@ export default function AdminSaaSPage() {
         cliRes,
         pkRes,
         blkRes,
+        coupRes,
       ] = await Promise.all([
         fetch('/api/v1/admin/dashboard').then((r) => r.json()),
         fetch('/api/v1/admin/rooms').then((r) => r.json()),
@@ -342,6 +363,7 @@ export default function AdminSaaSPage() {
         fetch('/api/v1/admin/clientes').then((r) => r.json()),
         fetch('/api/v1/admin/parking').then((r) => r.json()),
         fetch('/api/v1/admin/blocks').then((r) => r.json()),
+        fetch('/api/v1/coupons').then((r) => r.json()).catch(() => ({ success: false })),
       ])
 
       if (dashRes.success) {
@@ -381,8 +403,88 @@ export default function AdminSaaSPage() {
       if (cliRes.success) setClients(cliRes.data)
       if (pkRes.success) setParkingList(pkRes.data)
       if (blkRes.success) setBlocks(blkRes.data)
+      if (coupRes?.success && Array.isArray(coupRes.data)) setCoupons(coupRes.data)
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function fetchCoupons() {
+    try {
+      const res = await fetch('/api/v1/coupons')
+      const data = await res.json()
+      if (data.success && Array.isArray(data.data)) {
+        setCoupons(data.data)
+      }
+    } catch (err) {
+      console.error('Error fetching coupons:', err)
+    }
+  }
+
+  async function handleCreateCoupon(e: React.FormEvent) {
+    e.preventDefault()
+    setCouponFormError(null)
+    setCouponSuccessMsg(null)
+    setCouponLoading(true)
+    try {
+      const res = await fetch('/api/v1/coupons', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: newCouponCode.trim().toUpperCase(),
+          description: newCouponDesc.trim(),
+          discountType: newCouponType,
+          discountValue: Number(newCouponValue),
+          minNights: Number(newCouponMinNights) || 1,
+          minAmount: Number(newCouponMinAmount) || 0,
+          validUntil: newCouponValidUntil || undefined,
+          maxUses: Number(newCouponMaxUses) || 50,
+        }),
+      })
+      const data = await res.json()
+      if (!data.success) {
+        setCouponFormError(data.error || 'Error al crear cupón')
+        return
+      }
+      setCouponSuccessMsg(`¡Cupón ${data.data.code} creado exitosamente!`)
+      setNewCouponModalOpen(false)
+      setNewCouponCode('')
+      setNewCouponDesc('')
+      setNewCouponValue(10)
+      await fetchCoupons()
+    } catch (err: any) {
+      setCouponFormError(err.message || 'Error de conexión')
+    } finally {
+      setCouponLoading(false)
+    }
+  }
+
+  async function handleToggleCouponStatus(id: string, currentActive: boolean) {
+    try {
+      const res = await fetch(`/api/v1/coupons/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isActive: !currentActive }),
+      })
+      const data = await res.json()
+      if (data.success) {
+        setCoupons((prev) => prev.map((c) => (c.id === id ? { ...c, isActive: !currentActive } : c)))
+      }
+    } catch (err) {
+      console.error('Error toggling coupon status:', err)
+    }
+  }
+
+  async function handleDeleteCoupon(id: string, code: string) {
+    if (!confirm(`¿Eliminar definitivamente el cupón de descuento "${code}"?`)) return
+    try {
+      const res = await fetch(`/api/v1/coupons/${id}`, { method: 'DELETE' })
+      const data = await res.json()
+      if (data.success) {
+        setCoupons((prev) => prev.filter((c) => c.id !== id))
+      }
+    } catch (err) {
+      console.error('Error deleting coupon:', err)
     }
   }
 
@@ -1102,6 +1204,12 @@ export default function AdminSaaSPage() {
     { id: 'clientes', label: 'Huéspedes CRM', icon: Users },
     { id: 'parking', label: 'Estacionamiento CCTV', icon: Car },
     { id: 'bloqueos', label: 'Bloqueos & Mantención', icon: Ban },
+    {
+      id: 'cupones',
+      label: 'Cupones & Descuentos',
+      icon: Tag,
+      badge: coupons.filter((c) => c.isActive).length || undefined,
+    },
     { id: 'copiloto', label: 'Copiloto IA', icon: Bot },
   ]
 
@@ -3526,7 +3634,232 @@ export default function AdminSaaSPage() {
           </div>
         )}
 
-        {/* 11. COPILOTO IA HOTELERO (AGENT SKILLS COMMAND CENTER) */}
+        {/* 11. CUPONES & CÓDIGOS DE DESCUENTO */}
+        {activeTab === 'cupones' && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-wider text-[#B0E454]">
+                  Módulo de Promociones & Cupones
+                </span>
+                <h2 className="text-xl sm:text-2xl font-black text-white">
+                  Códigos de Descuento para Pasarela Online
+                </h2>
+                <p className="text-xs text-white/60">
+                  Crea y gestiona cupones para que los huéspedes los ingresen al pagar en <code className="text-[#B0E454]">/reservar</code>.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCouponFormError(null)
+                    setCouponSuccessMsg(null)
+                    setNewCouponModalOpen(true)
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-[#B0E454] text-[#000000] text-xs font-black uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer shadow-[0_0_20px_rgba(176,228,84,0.3)] hover:bg-[#BEEB6B] transition"
+                >
+                  <Plus className="w-4 h-4" /> Crear Nuevo Código
+                </button>
+                <button
+                  type="button"
+                  onClick={fetchCoupons}
+                  className="p-2.5 rounded-xl bg-white/5 border border-white/10 text-white hover:text-[#B0E454] cursor-pointer"
+                  title="Recargar cupones"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Quick Metrics */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="lux-subcard p-4 rounded-2xl">
+                <span className="text-[10px] font-bold text-white/50 uppercase">Total Cupones</span>
+                <p className="text-2xl font-black text-white mt-1">{coupons.length}</p>
+              </div>
+              <div className="lux-subcard p-4 rounded-2xl">
+                <span className="text-[10px] font-bold text-white/50 uppercase">Cupones Activos</span>
+                <p className="text-2xl font-black text-[#B0E454] mt-1">
+                  {coupons.filter((c) => c.isActive).length}
+                </p>
+              </div>
+              <div className="lux-subcard p-4 rounded-2xl">
+                <span className="text-[10px] font-bold text-white/50 uppercase">Canjes Realizados</span>
+                <p className="text-2xl font-black text-white mt-1">
+                  {coupons.reduce((acc, c) => acc + (c.usedCount || 0), 0)}
+                </p>
+              </div>
+              <div className="lux-subcard p-4 rounded-2xl">
+                <span className="text-[10px] font-bold text-white/50 uppercase">Descuento Promedio</span>
+                <p className="text-2xl font-black text-[#B0E454] mt-1">
+                  {coupons.filter((c) => c.discountType === 'percentage').length > 0
+                    ? Math.round(
+                        coupons
+                          .filter((c) => c.discountType === 'percentage')
+                          .reduce((acc, c) => acc + c.discountValue, 0) /
+                          coupons.filter((c) => c.discountType === 'percentage').length
+                      ) + '%'
+                    : '10%'}
+                </p>
+              </div>
+            </div>
+
+            {/* Coupons List */}
+            {coupons.length === 0 ? (
+              <div className="lux-card rounded-2xl p-8 text-center space-y-3">
+                <Tag className="w-10 h-10 text-[#B0E454]/60 mx-auto" />
+                <h3 className="text-base font-bold text-white">No hay códigos de descuento creados</h3>
+                <p className="text-xs text-white/60 max-w-md mx-auto">
+                  Genera tu primer cupón para ofrecer rebajas porcentuales o montos fijos a tus clientes en el checkout online.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setNewCouponModalOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-[#B0E454] text-[#000000] text-xs font-black uppercase cursor-pointer"
+                >
+                  Crear Primer Código
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {coupons.map((coupon) => {
+                  const isExpired = coupon.validUntil && new Date() > new Date(coupon.validUntil)
+                  const isMaxedOut = typeof coupon.maxUses === 'number' && coupon.usedCount >= coupon.maxUses
+                  const isLive = coupon.isActive && !isExpired && !isMaxedOut
+                  const shareUrl = `/reservar?cupon=${coupon.code}`
+                  const maxUsesDisplay = coupon.maxUses ? coupon.maxUses : 'Sin límite'
+                  const usagePercent = coupon.maxUses
+                    ? Math.min(100, Math.round((coupon.usedCount / coupon.maxUses) * 100))
+                    : 0
+
+                  return (
+                    <div
+                      key={coupon.id}
+                      className={`lux-card rounded-2xl p-5 space-y-4 border transition-all ${
+                        isLive ? 'border-[#B0E454]/30 hover:border-[#B0E454]/60' : 'border-white/10 opacity-75'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="px-2.5 py-1 rounded-lg bg-black border border-[#B0E454]/50 font-mono text-sm font-black text-[#B0E454] tracking-wider">
+                              {coupon.code}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(coupon.code)
+                                setCopiedCouponCode(coupon.code)
+                                setTimeout(() => setCopiedCouponCode(null), 2000)
+                              }}
+                              className="p-1 rounded-md bg-white/5 hover:bg-white/10 text-white/70 hover:text-white transition"
+                              title="Copiar código"
+                            >
+                              {copiedCouponCode === coupon.code ? (
+                                <Check className="w-3.5 h-3.5 text-[#B0E454]" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                          <p className="text-xs text-white/80 font-medium">{coupon.description || 'Sin descripción'}</p>
+                        </div>
+
+                        <div className="text-right">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                              isLive
+                                ? 'bg-[#B0E454]/15 text-[#B0E454] border border-[#B0E454]/30'
+                                : 'bg-red-500/15 text-red-400 border border-red-500/30'
+                            }`}
+                          >
+                            {isLive ? 'Activo' : isExpired ? 'Expirado' : isMaxedOut ? 'Agotado' : 'Pausado'}
+                          </span>
+                          <div className="mt-1 text-base font-black text-white">
+                            {coupon.discountType === 'percentage'
+                              ? `-${coupon.discountValue}% OFF`
+                              : `-${formatCLP(coupon.discountValue)}`}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Conditions */}
+                      <div className="space-y-1.5 text-[11px] text-white/60 bg-black/40 p-3 rounded-xl border border-white/5">
+                        <div className="flex justify-between">
+                          <span>Mínimo de noches:</span>
+                          <span className="font-bold text-white">
+                            {coupon.minNights ?? 1} {(coupon.minNights ?? 1) === 1 ? 'noche' : 'noches'}
+                          </span>
+                        </div>
+                        {typeof coupon.minAmount === 'number' && coupon.minAmount > 0 && (
+                          <div className="flex justify-between">
+                            <span>Monto mínimo:</span>
+                            <span className="font-bold text-white">{formatCLP(coupon.minAmount)}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between">
+                          <span>Vigencia:</span>
+                          <span className="font-bold text-white">
+                            {coupon.validUntil ? coupon.validUntil : 'Indefinida'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between items-center pt-1 border-t border-white/5">
+                          <span>Canjes ({coupon.usedCount} / {maxUsesDisplay}):</span>
+                          <span className="font-bold text-[#B0E454]">
+                            {usagePercent}%
+                          </span>
+                        </div>
+                        <div className="w-full bg-white/10 rounded-full h-1.5 overflow-hidden">
+                          <div
+                            className="bg-[#B0E454] h-full rounded-full transition-all"
+                            style={{ width: `${usagePercent}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Actions */}
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
+                        <Link
+                          href={shareUrl}
+                          target="_blank"
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-white/70 hover:text-[#B0E454] transition"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" /> Probar en Checkout
+                        </Link>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleCouponStatus(coupon.id, coupon.isActive)}
+                            className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase transition cursor-pointer ${
+                              coupon.isActive
+                                ? 'bg-amber-500/10 text-amber-300 border border-amber-500/30 hover:bg-amber-500/20'
+                                : 'bg-[#B0E454]/10 text-[#B0E454] border border-[#B0E454]/30 hover:bg-[#B0E454]/20'
+                            }`}
+                          >
+                            {coupon.isActive ? 'Pausar' : 'Activar'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCoupon(coupon.id, coupon.code)}
+                            className="p-1.5 rounded-lg text-red-400 hover:text-red-300 hover:bg-red-500/10 transition cursor-pointer"
+                            title="Eliminar cupón"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 12. COPILOTO IA HOTELERO (AGENT SKILLS COMMAND CENTER) */}
         {activeTab === 'copiloto' && (
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
             {/* Main Chat & Tool Execution Console */}
@@ -3919,6 +4252,174 @@ export default function AdminSaaSPage() {
                 className="w-full h-[560px] rounded-2xl border-0 bg-[#050605]"
               />
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 3: CREAR NUEVO CÓDIGO DE DESCUENTO */}
+      {newCouponModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-[#050605] border-2 border-[#B0E454] rounded-3xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="p-4 bg-[#000000] border-b border-white/15 flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-wider text-[#B0E454]">
+                  PROMOCIÓN ONLINE
+                </span>
+                <h3 className="text-base font-black text-white">Crear Código de Descuento</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNewCouponModalOpen(false)}
+                className="p-1.5 rounded-lg bg-white/10 text-white hover:text-[#B0E454] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateCoupon} className="p-5 space-y-4 overflow-y-auto">
+              {couponFormError && (
+                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs">
+                  {couponFormError}
+                </div>
+              )}
+              {couponSuccessMsg && (
+                <div className="p-3 rounded-xl bg-[#B0E454]/10 border border-[#B0E454]/30 text-[#B0E454] text-xs">
+                  {couponSuccessMsg}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-white/80 mb-1">
+                  Código del Cupón (Ej: VERANO2026, VIP10, ALLRENT20)
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="EJEMPLO20"
+                  value={newCouponCode}
+                  onChange={(e) => setNewCouponCode(e.target.value.toUpperCase())}
+                  className="w-full bg-[#000000] border border-white/20 rounded-xl px-3.5 py-2.5 text-sm font-black tracking-widest text-[#B0E454] uppercase focus:border-[#B0E454] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-white/80 mb-1">
+                  Descripción o Motivo Promocional
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Descuento clientes frecuentes / Redes Sociales"
+                  value={newCouponDesc}
+                  onChange={(e) => setNewCouponDesc(e.target.value)}
+                  className="w-full bg-[#000000] border border-white/20 rounded-xl px-3.5 py-2 text-xs text-white focus:border-[#B0E454] focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-white/80 mb-1">
+                    Tipo de Descuento
+                  </label>
+                  <select
+                    value={newCouponType}
+                    onChange={(e) => setNewCouponType(e.target.value as any)}
+                    className="w-full bg-[#000000] border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:border-[#B0E454] focus:outline-none"
+                  >
+                    <option value="percentage">Porcentaje (%)</option>
+                    <option value="fixed_amount">Monto Fijo ($ CLP)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-white/80 mb-1">
+                    {newCouponType === 'percentage' ? 'Porcentaje (%)' : 'Monto (CLP)'}
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    max={newCouponType === 'percentage' ? 100 : 500000}
+                    value={newCouponValue}
+                    onChange={(e) => setNewCouponValue(Number(e.target.value))}
+                    className="w-full bg-[#000000] border border-white/20 rounded-xl px-3.5 py-2 text-xs font-bold text-[#B0E454] focus:border-[#B0E454] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-white/80 mb-1">
+                    Mínimo de Noches
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={newCouponMinNights}
+                    onChange={(e) => setNewCouponMinNights(Math.max(1, Number(e.target.value)))}
+                    className="w-full bg-[#000000] border border-white/20 rounded-xl px-3.5 py-2 text-xs text-white focus:border-[#B0E454] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-white/80 mb-1">
+                    Límite de Canjes
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={newCouponMaxUses}
+                    onChange={(e) => setNewCouponMaxUses(Math.max(1, Number(e.target.value)))}
+                    className="w-full bg-[#000000] border border-white/20 rounded-xl px-3.5 py-2 text-xs text-white focus:border-[#B0E454] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-white/80 mb-1">
+                    Válido Hasta (Opcional)
+                  </label>
+                  <input
+                    type="date"
+                    value={newCouponValidUntil}
+                    onChange={(e) => setNewCouponValidUntil(e.target.value)}
+                    className="w-full bg-[#000000] border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:border-[#B0E454] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-white/80 mb-1">
+                    Monto Mínimo Compra
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1000}
+                    value={newCouponMinAmount}
+                    onChange={(e) => setNewCouponMinAmount(Math.max(0, Number(e.target.value)))}
+                    className="w-full bg-[#000000] border border-white/20 rounded-xl px-3.5 py-2 text-xs text-white focus:border-[#B0E454] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setNewCouponModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-white/15 text-xs font-bold text-white/80 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={couponLoading}
+                  className="px-5 py-2 rounded-xl bg-[#B0E454] text-[#000000] font-black text-xs uppercase cursor-pointer hover:bg-[#BEEB6B] transition"
+                >
+                  {couponLoading ? 'Guardando...' : 'Crear Cupón'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

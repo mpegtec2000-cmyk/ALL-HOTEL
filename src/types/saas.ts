@@ -209,6 +209,10 @@ export interface Booking {
   extraDaysAdded?: number
   extraChargesAmount?: number
   extraChargesNotes?: string
+  // Coupon & Promotional Discount Fields
+  couponCode?: string
+  couponDiscountAmount?: number
+  originalTotalAmount?: number
   // Automated Email Dispatch Tracking
   confirmationEmailSent?: boolean
   confirmationEmailId?: string
@@ -400,4 +404,23 @@ export interface HotelSettings {
     holderRut: string
     confirmationEmail: string
   }
+}
+
+export type CouponDiscountType = 'percentage' | 'fixed_amount'
+
+export interface DiscountCoupon {
+  id: string
+  code: string // e.g. "VERANO2026", "ALLRENT15"
+  description: string
+  discountType: CouponDiscountType
+  discountValue: number // e.g. 10 for 10% or 10000 for $10.000 CLP
+  minNights?: number // minimum nights required e.g. 2
+  minAmount?: number // minimum booking total CLP required e.g. 50000
+  validFrom?: string // YYYY-MM-DD
+  validUntil?: string // YYYY-MM-DD
+  maxUses?: number // total times this coupon can be redeemed
+  usedCount: number
+  isActive: boolean
+  createdAt: string
+  updatedAt?: string
 }

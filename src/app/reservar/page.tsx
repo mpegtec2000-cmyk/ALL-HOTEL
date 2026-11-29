@@ -29,6 +29,8 @@ import {
   UserPlus,
   LogIn,
   LogOut,
+  Tag,
+  Percent,
 } from 'lucide-react'
 import { OFFICIAL_ROOM_CATEGORIES, computeHotelQuote, formatCLP } from '@/lib/pricing'
 import {
@@ -76,6 +78,19 @@ function ReservarContent() {
   const [vehiclePlate, setVehiclePlate] = useState('')
   const [specialRequests, setSpecialRequests] = useState('')
 
+  // Discount Coupon State
+  const [couponInput, setCouponInput] = useState('')
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string
+    description: string
+    discountType: 'percentage' | 'fixed_amount'
+    discountValue: number
+    discountAmount: number
+    finalTotal: number
+  } | null>(null)
+  const [couponLoading, setCouponLoading] = useState(false)
+  const [couponFeedback, setCouponFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
+
   // Step 3: Online Payment Gateway
   const [pendingBooking, setPendingBooking] = useState<Booking | null>(null)
   const [paymentMode, setPaymentMode] = useState<'full_100' | 'deposit_50'>('full_100')
@@ -101,6 +116,8 @@ function ReservarContent() {
     const qIn = searchParams.get('checkIn')
     const qOut = searchParams.get('checkOut')
     const qModo = searchParams.get('modo')
+    const qCupon = searchParams.get('cupon') || searchParams.get('coupon')
+    if (qCupon) setCouponInput(qCupon.toUpperCase())
     const draft = getBookingDraftCookie()
     const clientSession = getClientSessionCookie()
 
@@ -249,6 +266,77 @@ function ReservarContent() {
     return false
   }, [checkInDate, checkOutDate, selectedRoom, soldOutByCategory])
 
+  const effectiveTotal = useMemo(() => {
+    if (!quote) return 0
+    if (appliedCoupon) {
+      if (appliedCoupon.discountType === 'percentage') {
+        const disc = Math.round((quote.totalAmount * appliedCoupon.discountValue) / 100)
+        return Math.max(0, quote.totalAmount - disc)
+      } else {
+        return Math.max(0, quote.totalAmount - appliedCoupon.discountValue)
+      }
+    }
+    return quote.totalAmount
+  }, [quote, appliedCoupon])
+
+  const effectiveDiscount = useMemo(() => {
+    if (!quote || !appliedCoupon) return 0
+    return Math.max(0, quote.totalAmount - effectiveTotal)
+  }, [quote, appliedCoupon, effectiveTotal])
+
+  async function handleApplyCoupon(e?: React.FormEvent) {
+    if (e) e.preventDefault()
+    if (!couponInput.trim()) return
+    if (!quote || quote.totalAmount <= 0) {
+      setCouponFeedback({ type: 'error', message: 'Selecciona tus fechas primero para aplicar un cupón.' })
+      return
+    }
+    setCouponLoading(true)
+    setCouponFeedback(null)
+    try {
+      const res = await fetch('/api/v1/coupons/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: couponInput.trim(),
+          nightsCount: quote.nightsCount,
+          subtotalAmount: quote.totalAmount,
+        }),
+      })
+      const json = await res.json()
+      if (json.valid && json.coupon) {
+        setAppliedCoupon({
+          code: json.coupon.code,
+          description: json.coupon.description,
+          discountType: json.coupon.discountType,
+          discountValue: json.coupon.discountValue,
+          discountAmount: json.discountAmount,
+          finalTotal: json.finalTotal,
+        })
+        setCouponFeedback({
+          type: 'success',
+          message: `¡Cupón ${json.coupon.code} aplicado! Ahorras ${formatCLP(json.discountAmount)}.`,
+        })
+      } else {
+        setAppliedCoupon(null)
+        setCouponFeedback({
+          type: 'error',
+          message: json.error || 'Código no válido para esta estadía.',
+        })
+      }
+    } catch {
+      setCouponFeedback({ type: 'error', message: 'Error al verificar el código.' })
+    } finally {
+      setCouponLoading(false)
+    }
+  }
+
+  function handleRemoveCoupon() {
+    setAppliedCoupon(null)
+    setCouponInput('')
+    setCouponFeedback(null)
+  }
+
   function formatCardInput(val: string) {
     const digits = val.replace(/\D/g, '').slice(0, 16)
     return digits.replace(/(\d{4})(?=\d)/g, '$1 ')
@@ -348,6 +436,7 @@ function ReservarContent() {
           vehiclePlates: requiresParking && vehiclePlate ? [vehiclePlate.trim().toUpperCase()] : [],
           specialRequests,
           source: 'web_online',
+          couponCode: appliedCoupon?.code || undefined,
         }),
       })
 
@@ -1370,23 +1459,109 @@ function ReservarContent() {
                 </div>
 
                 {quote && (
-                  <div className="space-y-2">
-                    <div className="flex justify-between text-xs text-white/70">
-                      <span>
-                        {formatCLP(quote.ratePerNight)} × {quote.nightsCount}{' '}
-                        {quote.nightsCount === 1 ? 'noche' : 'noches'}
-                      </span>
-                      <span>{formatCLP(quote.totalAmount)}</span>
+                  <div className="space-y-3 pt-2">
+                    {/* Coupon Form Box */}
+                    <div className="pt-2 border-t border-white/10">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="text-[11px] font-bold uppercase text-white/70 inline-flex items-center gap-1">
+                          <Tag className="w-3.5 h-3.5 text-[#B0E454]" /> ¿Código de Descuento?
+                        </label>
+                        {appliedCoupon && (
+                          <button
+                            type="button"
+                            onClick={handleRemoveCoupon}
+                            className="text-[10px] text-red-400 hover:text-red-300 underline cursor-pointer"
+                          >
+                            Quitar cupón
+                          </button>
+                        )}
+                      </div>
+
+                      {!appliedCoupon ? (
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            value={couponInput}
+                            onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault()
+                                handleApplyCoupon()
+                              }
+                            }}
+                            placeholder="Ej: VERANO2026"
+                            className="flex-1 bg-[#000000] border border-white/20 rounded-xl px-3 py-1.5 text-xs text-white uppercase font-bold tracking-wider placeholder:normal-case placeholder:font-normal placeholder:text-white/35 focus:border-[#B0E454] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleApplyCoupon()}
+                            disabled={couponLoading || !couponInput.trim()}
+                            className="px-3.5 py-1.5 bg-[#B0E454] text-[#000000] rounded-xl text-xs font-black uppercase tracking-wider hover:bg-[#BEEB6B] disabled:opacity-40 cursor-pointer"
+                          >
+                            {couponLoading ? '...' : 'Aplicar'}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="p-2.5 rounded-xl bg-[#B0E454]/10 border border-[#B0E454]/40 flex items-center justify-between">
+                          <div className="space-y-0.5">
+                            <span className="text-xs font-black text-[#B0E454] uppercase tracking-wider block">
+                              ✓ {appliedCoupon.code}
+                            </span>
+                            <span className="text-[10px] text-white/70 block">
+                              {appliedCoupon.description}
+                            </span>
+                          </div>
+                          <span className="text-xs font-black text-[#B0E454]">
+                            -{formatCLP(effectiveDiscount)}
+                          </span>
+                        </div>
+                      )}
+
+                      {couponFeedback && (
+                        <p
+                          className={`mt-1.5 text-[11px] font-semibold ${
+                            couponFeedback.type === 'success' ? 'text-[#B0E454]' : 'text-red-400'
+                          }`}
+                        >
+                          {couponFeedback.message}
+                        </p>
+                      )}
                     </div>
-                    <div className="flex justify-between text-xs text-white/70">
-                      <span>Estacionamiento Interior</span>
-                      <span className="text-[#B0E454] font-bold">GRATIS</span>
-                    </div>
-                    <div className="flex justify-between items-baseline pt-2 border-t border-white/10">
-                      <span className="text-sm font-extrabold text-white">Total Estadía</span>
-                      <span className="text-2xl font-black text-[#B0E454]">
-                        {formatCLP(quote.totalAmount)}
-                      </span>
+
+                    <div className="space-y-1.5 pt-2 border-t border-white/10">
+                      <div className="flex justify-between text-xs text-white/70">
+                        <span>
+                          {formatCLP(quote.ratePerNight)} × {quote.nightsCount}{' '}
+                          {quote.nightsCount === 1 ? 'noche' : 'noches'}
+                        </span>
+                        <span>{formatCLP(quote.totalAmount)}</span>
+                      </div>
+
+                      {appliedCoupon && effectiveDiscount > 0 && (
+                        <div className="flex justify-between text-xs font-bold text-[#B0E454]">
+                          <span>Descuento ({appliedCoupon.code})</span>
+                          <span>-{formatCLP(effectiveDiscount)}</span>
+                        </div>
+                      )}
+
+                      <div className="flex justify-between text-xs text-white/70">
+                        <span>Estacionamiento Interior</span>
+                        <span className="text-[#B0E454] font-bold">GRATIS</span>
+                      </div>
+
+                      <div className="flex justify-between items-baseline pt-2 border-t border-white/10">
+                        <span className="text-sm font-extrabold text-white">Total Estadía</span>
+                        <div className="text-right">
+                          {appliedCoupon && effectiveDiscount > 0 && (
+                            <span className="text-xs line-through text-white/40 block">
+                              {formatCLP(quote.totalAmount)}
+                            </span>
+                          )}
+                          <span className="text-2xl font-black text-[#B0E454]">
+                            {formatCLP(effectiveTotal)}
+                          </span>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1441,6 +1616,12 @@ function ReservarContent() {
                   <span className="text-white/65">Check-out (12:00 hrs)</span>
                   <strong className="text-white">{confirmedBooking.checkOutDate}</strong>
                 </div>
+                {confirmedBooking.couponCode && (
+                  <div className="flex justify-between py-2 border-b border-white/10 text-[#B0E454]">
+                    <span>Cupón Aplicado</span>
+                    <strong>{confirmedBooking.couponCode} (-{formatCLP(confirmedBooking.couponDiscountAmount || 0)})</strong>
+                  </div>
+                )}
                 <div className="flex justify-between py-2 border-b border-white/10">
                   <span className="text-white/65">Autorización Pasarela</span>
                   <strong className="text-[#B0E454]">
