@@ -4,6 +4,7 @@ import { generateQrImageDataUrl } from '@/lib/qr-engine'
 
 export async function POST(request: Request) {
   try {
+    await db.hydrate()
     const body = await request.json()
     const {
       qrInput = '',
@@ -36,6 +37,10 @@ export async function POST(request: Request) {
       vehiclePlate,
       notes,
     })
+
+    if (action !== 'inspect' && result.valid) {
+      await db.persist()
+    }
 
     let qrDataUrl = ''
     if (result.booking?.qrToken) {

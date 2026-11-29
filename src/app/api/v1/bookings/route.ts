@@ -4,12 +4,14 @@ import { computeHotelQuote } from '@/lib/pricing'
 import { BookingSource, PaymentMethod, RoomCategorySlug } from '@/types/saas'
 
 export async function GET() {
+  await db.hydrate()
   const bookings = db.getBookings()
   return NextResponse.json({ success: true, data: bookings })
 }
 
 export async function POST(request: Request) {
   try {
+    await db.hydrate()
     const body = await request.json()
     const {
       roomCategory,
@@ -132,6 +134,8 @@ export async function POST(request: Request) {
       requiresParking,
       specialRequests,
     })
+
+    await db.persist()
 
     if (created.status === 'confirmed' && created.clientEmail && created.clientEmail.includes('@')) {
       db.resendBookingConfirmationEmail(created.id).catch(() => {})

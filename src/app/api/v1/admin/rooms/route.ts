@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { RoomCategorySlug } from '@/types/saas'
 
 export async function GET() {
+  await db.hydrate()
   const costCentersReport = db.getCostCentersReport()
   return NextResponse.json({
     success: true,
@@ -17,10 +18,12 @@ export async function GET() {
 
 export async function PATCH(request: Request) {
   try {
+    await db.hydrate()
     const body = await request.json()
 
     if (body.type === 'category' && body.slug) {
       const updated = db.updateRoomCategory(body.slug as RoomCategorySlug, body.updates || {})
+      await db.persist()
       return NextResponse.json({
         success: true,
         data: updated,
@@ -30,6 +33,7 @@ export async function PATCH(request: Request) {
 
     if (body.type === 'unit' && body.unitId) {
       const updated = db.updateRoomUnit(body.unitId, body.updates || {})
+      await db.persist()
       return NextResponse.json({
         success: true,
         data: updated,
@@ -56,6 +60,7 @@ export async function PATCH(request: Request) {
         receiptNumber: body.receiptNumber || `CC-${body.roomNumber}-${Date.now().toString().slice(-3)}`,
         operator: body.operator || 'Admin Centro de Costes',
       })
+      await db.persist()
 
       return NextResponse.json({
         success: true,

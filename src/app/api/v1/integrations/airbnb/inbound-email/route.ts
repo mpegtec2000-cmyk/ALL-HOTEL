@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { SAMPLE_AIRBNB_EMAIL_TEMPLATES } from '@/lib/airbnb-parser'
 
 export async function GET() {
+  await db.hydrate()
   return NextResponse.json({
     success: true,
     data: {
@@ -23,6 +24,7 @@ export async function GET() {
  */
 export async function POST(request: Request) {
   try {
+    await db.hydrate()
     const contentType = request.headers.get('content-type') || ''
     let from = 'automated@airbnb.com'
     let accountId: 'account_1' | 'account_2' = 'account_1'
@@ -93,6 +95,8 @@ export async function POST(request: Request) {
       textBody,
       htmlBody,
     })
+
+    await db.persist()
 
     return NextResponse.json({
       success: true,

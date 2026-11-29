@@ -50,6 +50,7 @@ function buildPublicConciergeReply(message: string): string {
 
 export async function POST(request: Request) {
   try {
+    await db.hydrate()
     const body = await request.json()
     const message = String(body.message || '').trim()
     const mode: 'admin' | 'concierge' = body.mode === 'admin' ? 'admin' : 'concierge'
@@ -62,6 +63,10 @@ export async function POST(request: Request) {
     // ADMIN MODE: Execute the 10-Skill PMS Copilot Agent Engine first
     if (mode === 'admin') {
       const skillExecution = executeCopilotAgentQuery(message)
+
+      if (skillExecution.actions && skillExecution.actions.length > 0) {
+        await db.persist()
+      }
 
       // If GEMINI_API_KEY is configured and it wasn't a direct mutation command, enrich with LLM while keeping exact DB facts
       if (GEMINI_API_KEY && skillExecution.skillId !== 'system_operational_command') {

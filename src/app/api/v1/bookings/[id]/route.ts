@@ -5,6 +5,7 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  await db.hydrate()
   const { id } = await context.params
   const booking = db.getBookingByCode(id)
   if (!booking) {
@@ -21,6 +22,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    await db.hydrate()
     const { id } = await context.params
     const updates = await request.json()
     const updated = db.updateBooking(id, updates)
@@ -30,6 +32,7 @@ export async function PATCH(
         { status: 404 }
       )
     }
+    await db.persist()
     return NextResponse.json({ success: true, data: updated })
   } catch {
     return NextResponse.json(

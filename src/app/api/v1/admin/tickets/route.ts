@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { InspectionTicket } from '@/types/saas'
 
 export async function GET() {
+  await db.hydrate()
   return NextResponse.json({
     success: true,
     data: db.getAllTickets(),
@@ -11,6 +12,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    await db.hydrate()
     const body = await request.json()
     if (!body.bookingId || !Array.isArray(body.items)) {
       return NextResponse.json(
@@ -35,6 +37,7 @@ export async function POST(request: Request) {
     }
 
     const updated = db.saveTicket(body.bookingId, ticket)
+    await db.persist()
     return NextResponse.json({ success: true, data: updated, ticket })
   } catch {
     return NextResponse.json(

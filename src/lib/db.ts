@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
+import { put, get } from '@vercel/blob'
 import {
   AirbnbEmailAccountConfig,
   AirbnbEmailSyncLog,
@@ -874,7 +875,12 @@ function applySecretsOverlay(data: HotelDatabaseSchema): HotelDatabaseSchema {
   return data
 }
 
-function readDb(): HotelDatabaseSchema {
+const BLOB_DB_FILE = 'all_rent_hoteles_db.json'
+let inMemoryDb: HotelDatabaseSchema | null = null
+let lastHydratedTime = 0
+let pendingBlobWrite: Promise<any> | null = null
+
+function readDbLocal(): HotelDatabaseSchema {
   try {
     if (!fs.existsSync(RUNTIME_DIR)) {
       fs.mkdirSync(RUNTIME_DIR, { recursive: true })
@@ -884,23 +890,23 @@ function readDb(): HotelDatabaseSchema {
         fs.copyFileSync(SEED_DB_FILE, DB_FILE)
       } else {
         fs.writeFileSync(DB_FILE, JSON.stringify(sanitizeForDiskPersistence(INITIAL_SEED), null, 2), 'utf-8')
-        return applySecretsOverlay(structuredClone(INITIAL_SEED))
+        return structuredClone(INITIAL_SEED)
       }
     }
     const raw = fs.readFileSync(DB_FILE, 'utf-8')
     const parsed = JSON.parse(raw) as HotelDatabaseSchema
     const { data, mutated } = normalizeDatabase(parsed)
     if (mutated) {
-      writeDb(data)
+      writeDbLocal(data)
     }
-    return applySecretsOverlay(data)
+    return data
   } catch (err) {
-    console.error('Error reading All Rent Hoteles DB, using seed:', err)
-    return applySecretsOverlay(structuredClone(INITIAL_SEED))
+    console.error('Error reading All Rent Hoteles local DB, using seed:', err)
+    return structuredClone(INITIAL_SEED)
   }
 }
 
-function writeDb(data: HotelDatabaseSchema): void {
+function writeDbLocal(data: HotelDatabaseSchema): void {
   try {
     if (!fs.existsSync(RUNTIME_DIR)) {
       fs.mkdirSync(RUNTIME_DIR, { recursive: true })
@@ -911,7 +917,93 @@ function writeDb(data: HotelDatabaseSchema): void {
       'utf-8'
     )
   } catch (err) {
-    console.error('Error writing All Rent Hoteles DB:', err)
+    console.error('Error writing All Rent Hoteles local DB:', err)
+  }
+}
+
+export async function hydrateFromRemote(force = false): Promise<HotelDatabaseSchema> {
+  const now = Date.now()
+  if (!force && inMemoryDb && now - lastHydratedTime < 2500) {
+    return applySecretsOverlay(inMemoryDb)
+  }
+
+  if (process.env.BLOB_STORE_ID) {
+    try {
+      const blobItem = await get(BLOB_DB_FILE, { access: 'private', useCache: false })
+      if (blobItem && blobItem.statusCode === 200 && blobItem.stream) {
+        const text = await new Response(blobItem.stream).text()
+        if (text && text.trim().startsWith('{')) {
+          const parsed = JSON.parse(text) as HotelDatabaseSchema
+          const { data, mutated } = normalizeDatabase(parsed)
+          inMemoryDb = data
+          lastHydratedTime = now
+          writeDbLocal(data)
+          if (mutated) {
+            await persistToRemote(data)
+          }
+          return applySecretsOverlay(data)
+        }
+      } else {
+        const seedData = readDbLocal()
+        inMemoryDb = seedData
+        lastHydratedTime = now
+        await persistToRemote(seedData)
+        return applySecretsOverlay(seedData)
+      }
+    } catch (err) {
+      console.warn('[DB] Warning fetching from Vercel Blob, using local fallback:', err)
+    }
+  }
+
+  const local = readDbLocal()
+  inMemoryDb = local
+  lastHydratedTime = now
+  return applySecretsOverlay(local)
+}
+
+export async function persistToRemote(data?: HotelDatabaseSchema): Promise<void> {
+  const current = data || inMemoryDb || readDbLocal()
+  inMemoryDb = current
+  lastHydratedTime = Date.now()
+  writeDbLocal(current)
+
+  if (process.env.BLOB_STORE_ID) {
+    try {
+      const serialized = JSON.stringify(sanitizeForDiskPersistence(current), null, 2)
+      pendingBlobWrite = put(BLOB_DB_FILE, serialized, {
+        access: 'private',
+        addRandomSuffix: false,
+        allowOverwrite: true,
+      })
+      await pendingBlobWrite
+    } catch (err) {
+      console.error('[DB] Error persisting to Vercel Blob:', err)
+    }
+  }
+}
+
+function readDb(): HotelDatabaseSchema {
+  if (inMemoryDb) {
+    return applySecretsOverlay(inMemoryDb)
+  }
+  const local = readDbLocal()
+  inMemoryDb = local
+  return applySecretsOverlay(local)
+}
+
+function writeDb(data: HotelDatabaseSchema): void {
+  inMemoryDb = data
+  lastHydratedTime = Date.now()
+  writeDbLocal(data)
+  if (process.env.BLOB_STORE_ID) {
+    const serialized = JSON.stringify(sanitizeForDiskPersistence(data), null, 2)
+    pendingBlobWrite = put(BLOB_DB_FILE, serialized, {
+      access: 'private',
+      addRandomSuffix: false,
+      allowOverwrite: true,
+    }).catch((err) => {
+      console.error('[DB] Background Blob write error:', err)
+    })
   }
 }
 
@@ -920,6 +1012,14 @@ function rangesOverlap(startA: string, endA: string, startB: string, endB: strin
 }
 
 export const db = {
+  // CLOUD PERSISTENCE HOOKS
+  async hydrate(force = false): Promise<HotelDatabaseSchema> {
+    return hydrateFromRemote(force)
+  },
+
+  async persist(data?: HotelDatabaseSchema): Promise<void> {
+    return persistToRemote(data)
+  },
   // SETTINGS
   getSettings(): HotelSettings {
     return readDb().settings

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 
 export async function GET() {
+  await db.hydrate()
   return NextResponse.json({
     success: true,
     data: db.getEmailOutbox(),
@@ -10,6 +11,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    await db.hydrate()
     const body = await request.json()
     const {
       bookingId = 'ARH-2026-1043',
@@ -38,6 +40,8 @@ export async function POST(request: Request) {
         { status: 404 }
       )
     }
+
+    await db.persist()
 
     return NextResponse.json({
       success: true,

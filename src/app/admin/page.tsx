@@ -132,6 +132,9 @@ export default function AdminSaaSPage() {
     'all' | 'en_deuda' | 'web_online' | 'airbnb_email' | 'recepcion_directa'
   >('all')
   const [newBookingOpen, setNewBookingOpen] = useState(false)
+  const [creatingBooking, setCreatingBooking] = useState(false)
+  const [bookingFormError, setBookingFormError] = useState<string | null>(null)
+  const [bookingSuccessMsg, setBookingSuccessMsg] = useState<string | null>(null)
   const [walkInName, setWalkInName] = useState('')
   const [walkInRut, setWalkInRut] = useState('')
   const [walkInPhone, setWalkInPhone] = useState('')
@@ -139,8 +142,12 @@ export default function AdminSaaSPage() {
   const [walkInPlate, setWalkInPlate] = useState('')
   const [walkInRoom, setWalkInRoom] = useState<RoomCategorySlug>('superior_matrimonial')
   const [walkInRoomNumber, setWalkInRoomNumber] = useState('107')
-  const [walkInIn, setWalkInIn] = useState('')
-  const [walkInOut, setWalkInOut] = useState('')
+  const [walkInIn, setWalkInIn] = useState(() => new Date().toISOString().split('T')[0])
+  const [walkInOut, setWalkInOut] = useState(() => {
+    const d = new Date()
+    d.setDate(d.getDate() + 1)
+    return d.toISOString().split('T')[0]
+  })
   const [walkInPaymentMode, setWalkInPaymentMode] = useState<'full_100' | 'deposit_50' | 'unpaid_0'>('full_100')
   const [settlingBookingId, setSettlingBookingId] = useState<string | null>(null)
 
@@ -424,6 +431,13 @@ export default function AdminSaaSPage() {
         }
       }
       if (action !== 'inspect') {
+        if (json.data?.actionExecuted === 'checkin_entry') {
+          alert(`✅ Check-in de Entrada registrado con éxito en Habitación ${json.data.booking?.assignedRoomNumber || '-'}.`)
+        } else if (json.data?.actionExecuted === 'checkout_exit') {
+          alert(`🔒 Check-out de Salida completado con éxito. Código QR cerrado definitivamente.`)
+        } else if (json.data?.valid === false || !res.ok) {
+          alert(`⚠️ ${json.data?.message || json.error || 'Operación no válida para este código QR.'}`)
+        }
         await refreshAll()
       }
     } finally {
@@ -561,40 +575,56 @@ export default function AdminSaaSPage() {
 
   async function handleCreateWalkIn(e: React.FormEvent) {
     e.preventDefault()
-    const res = await fetch('/api/v1/bookings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        roomCategory: walkInRoom,
-        assignedRoomNumber: walkInRoomNumber || undefined,
-        checkInDate: walkInIn,
-        checkOutDate: walkInOut,
-        guestsCount: 2,
-        clientName: walkInName,
-        clientRut: walkInRut,
-        clientPhone: walkInPhone,
-        clientEmail: walkInEmail || 'huesped@allrenthoteles.cl',
-        vehiclesCount: walkInPlate ? 1 : 0,
-        vehiclePlates: walkInPlate ? [walkInPlate.toUpperCase()] : [],
-        requiresParking: Boolean(walkInPlate),
-        initialPaymentMode: walkInPaymentMode,
-        markAsPaidFull: walkInPaymentMode === 'full_100',
-        source: 'recepcion_directa',
-      }),
-    })
-    const json = await res.json()
-    if (res.ok && json.data) {
-      setNewBookingOpen(false)
-      setWalkInName('')
-      setWalkInRut('')
-      setWalkInPhone('')
-      setWalkInEmail('')
-      setWalkInPlate('')
-      await refreshAll()
-      if (json.data.qrToken) {
-        setQrScanInput(json.data.qrToken)
-        handleExecuteQrScan(json.data.qrToken, 'inspect')
+    setBookingFormError(null)
+    setBookingSuccessMsg(null)
+    setCreatingBooking(true)
+    try {
+      const res = await fetch('/api/v1/bookings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomCategory: walkInRoom,
+          assignedRoomNumber: walkInRoomNumber || undefined,
+          checkInDate: walkInIn,
+          checkOutDate: walkInOut,
+          guestsCount: 2,
+          clientName: walkInName,
+          clientRut: walkInRut,
+          clientPhone: walkInPhone,
+          clientEmail: walkInEmail || 'huesped@allrenthoteles.cl',
+          vehiclesCount: walkInPlate ? 1 : 0,
+          vehiclePlates: walkInPlate ? [walkInPlate.toUpperCase()] : [],
+          requiresParking: Boolean(walkInPlate),
+          initialPaymentMode: walkInPaymentMode,
+          markAsPaidFull: walkInPaymentMode === 'full_100',
+          source: 'recepcion_directa',
+        }),
+      })
+      const json = await res.json()
+      if (res.ok && json.data) {
+        alert(`✅ Reserva creada y guardada con éxito: ${json.data.id} en Habitación ${json.data.assignedRoomNumber || '-'}.`)
+        setNewBookingOpen(false)
+        setWalkInName('')
+        setWalkInRut('')
+        setWalkInPhone('')
+        setWalkInEmail('')
+        setWalkInPlate('')
+        await refreshAll()
+        if (json.data.qrToken) {
+          setQrScanInput(json.data.qrToken)
+          handleExecuteQrScan(json.data.qrToken, 'inspect')
+        }
+      } else {
+        const errorMsg = json.error || 'Error al procesar la reserva. Verifica fechas y disponibilidad.'
+        setBookingFormError(errorMsg)
+        alert(`⚠️ ${errorMsg}`)
       }
+    } catch (err: any) {
+      const errorMsg = err?.message || 'Error de conexión al procesar la reserva.'
+      setBookingFormError(errorMsg)
+      alert(`⚠️ ${errorMsg}`)
+    } finally {
+      setCreatingBooking(false)
     }
   }
 
@@ -2264,9 +2294,10 @@ export default function AdminSaaSPage() {
                   </div>
                   <button
                     type="submit"
-                    className="py-2.5 px-6 rounded-xl bg-[#B0E454] text-[#000000] font-black text-xs uppercase cursor-pointer"
+                    disabled={creatingBooking}
+                    className="py-2.5 px-6 rounded-xl bg-[#B0E454] text-[#000000] font-black text-xs uppercase cursor-pointer disabled:opacity-50"
                   >
-                    Crear Reserva, Asignar Habitación y Enviar Correo con QR
+                    {creatingBooking ? 'Guardando Reserva en Nube...' : 'Crear Reserva, Asignar Habitación y Enviar Correo con QR'}
                   </button>
                 </div>
               </form>

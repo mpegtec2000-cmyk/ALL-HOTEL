@@ -7,6 +7,7 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    await db.hydrate()
     const { id } = await context.params
     const body = await request.json()
     const {
@@ -38,6 +39,8 @@ export async function POST(
         { status: 404 }
       )
     }
+
+    await db.persist()
 
     return NextResponse.json({
       success: true,

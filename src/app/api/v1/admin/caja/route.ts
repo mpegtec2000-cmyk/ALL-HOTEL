@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 
 export async function GET() {
+  await db.hydrate()
   return NextResponse.json({
     success: true,
     data: {
@@ -13,6 +14,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    await db.hydrate()
     const body = await request.json()
     const rawAmt = Math.abs(Number(body.amount) || 0)
     if (!body.description || rawAmt <= 0) {
@@ -33,6 +35,8 @@ export async function POST(request: Request) {
       receiptNumber: body.receiptNumber || `MOV-${Date.now().toString().slice(-4)}`,
       operator: body.operator || 'Administración All Rent',
     })
+
+    await db.persist()
 
     return NextResponse.json({
       success: true,

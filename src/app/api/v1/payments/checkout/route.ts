@@ -5,6 +5,7 @@ import { PaymentMethod } from '@/types/saas'
 
 export async function POST(request: Request) {
   try {
+    await db.hydrate()
     const body = await request.json()
     const {
       bookingId,
@@ -85,6 +86,8 @@ export async function POST(request: Request) {
         { status: 500 }
       )
     }
+
+    await db.persist()
 
     // Also attempt background live SMTP delivery if App Password is configured
     const airbnbConfig = db.getAirbnbConfig()

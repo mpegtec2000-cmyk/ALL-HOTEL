@@ -4,12 +4,15 @@ import { db } from '@/lib/db'
 
 export async function PATCH(request: Request) {
   try {
+    await db.hydrate()
     const body = await request.json()
     if (body.accountId && (body.accountId === 'account_1' || body.accountId === 'account_2')) {
       const updated = db.updateAirbnbEmailAccount(body.accountId, body.updates || {})
+      await db.persist()
       return NextResponse.json({ success: true, data: updated })
     }
     const updated = db.updateAirbnbConfig(body)
+    await db.persist()
     return NextResponse.json({ success: true, data: updated })
   } catch {
     return NextResponse.json(
@@ -21,6 +24,7 @@ export async function PATCH(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    await db.hydrate()
     const body = await request.json().catch(() => ({}))
     const config = db.getAirbnbConfig()
 
@@ -135,6 +139,8 @@ export async function POST(request: Request) {
         { status: 502 }
       )
     }
+
+    await db.persist()
 
     return NextResponse.json({
       success: true,

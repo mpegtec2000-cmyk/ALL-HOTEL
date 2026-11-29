@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 
 export async function GET() {
+  await db.hydrate()
   const list = db.getParkingRecords()
   return NextResponse.json({
     success: true,
@@ -15,6 +16,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    await db.hydrate()
     const body = await request.json()
     if (!body.guestName || !body.vehiclePlate) {
       return NextResponse.json(
@@ -34,6 +36,7 @@ export async function POST(request: Request) {
       status: body.status || 'estacionado',
       notes: body.notes || '',
     })
+    await db.persist()
     return NextResponse.json({ success: true, data: rec }, { status: 201 })
   } catch {
     return NextResponse.json(
@@ -45,8 +48,10 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
+    await db.hydrate()
     const { id } = await request.json()
     const updated = db.checkoutParkingRecord(id)
+    await db.persist()
     return NextResponse.json({ success: true, data: updated })
   } catch {
     return NextResponse.json(

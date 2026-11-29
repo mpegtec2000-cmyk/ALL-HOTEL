@@ -6,6 +6,7 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    await db.hydrate()
     const { id } = await context.params
     const body = await request.json()
 
@@ -27,6 +28,8 @@ export async function POST(
       rulesAcceptedAt: new Date().toISOString(),
       notes: body.notes || '',
     })
+
+    await db.persist()
 
     return NextResponse.json({ success: true, data: updated })
   } catch {

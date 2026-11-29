@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 
 export async function GET(request: Request) {
+  await db.hydrate()
   const { searchParams } = new URL(request.url)
   const email = searchParams.get('email') || ''
   if (!email) {
@@ -28,6 +29,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    await db.hydrate()
     const body = await request.json()
     const { action = 'login' } = body as {
       action: 'register' | 'login'
@@ -65,6 +67,8 @@ export async function POST(request: Request) {
           { status: 409 }
         )
       }
+
+      await db.persist()
 
       return NextResponse.json({
         success: true,

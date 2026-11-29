@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 
 export async function GET() {
+  await db.hydrate()
   const list = db.getSolicitudes()
   const stats = {
     total: list.length,
@@ -15,6 +16,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    await db.hydrate()
     const body = await request.json()
     if (!body.nombre || !body.telefono) {
       return NextResponse.json(
@@ -35,6 +37,7 @@ export async function POST(request: Request) {
       origen: body.origen || 'formulario_web',
       presupuestoEstimado: Number(body.presupuestoEstimado) || undefined,
     })
+    await db.persist()
     return NextResponse.json({ success: true, data: created }, { status: 201 })
   } catch {
     return NextResponse.json(
@@ -46,12 +49,14 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
+    await db.hydrate()
     const body = await request.json()
     const { id, ...updates } = body
     if (!id) {
       return NextResponse.json({ success: false, error: 'ID requerido.' }, { status: 400 })
     }
     const updated = db.updateSolicitud(id, updates)
+    await db.persist()
     return NextResponse.json({ success: true, data: updated })
   } catch {
     return NextResponse.json(
